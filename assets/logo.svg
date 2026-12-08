@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="tg-agent-cli">
+  <defs>
+    <linearGradient id="tg-tile-bg" x1="14" y1="14" x2="114" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#142233"/>
+      <stop offset="100%" stop-color="#0B131E"/>
+    </linearGradient>
+    <linearGradient id="tg-plane-grad" x1="56" y1="34" x2="100" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5CD2FF"/>
+      <stop offset="100%" stop-color="#24A1DE"/>
+    </linearGradient>
+  </defs>
+  <!-- ~10% outer margin (13px on each side of 128x128) on transparent background -->
+  <rect x="13" y="13" width="102" height="102" rx="22" fill="url(#tg-tile-bg)" stroke="#24A1DE" stroke-width="4"/>
+  <!-- Crisp terminal prompt chevron >_ (bottom-left) -->
+  <path d="M31 74 L45 84 L31 94" fill="none" stroke="#F8FAFC" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="52" y1="94" x2="72" y2="94" stroke="#38BDF8" stroke-width="6.5" stroke-linecap="round"/>
+  <!-- Minimalist Telegram paper-plane glyph (upper-right) -->
+  <path d="M98 31 L42 53 L64 60 L98 31 Z" fill="url(#tg-plane-grad)"/>
+  <path d="M98 31 L84 82 L64 60 L98 31 Z" fill="#1D8FE1"/>
+  <path d="M64 60 L67 74 L75 66 L64 60 Z" fill="#9BE4FF"/>
+</svg>

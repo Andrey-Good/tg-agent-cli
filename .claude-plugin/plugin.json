@@ -1,0 +1,20 @@
+{
+  "name": "tg-agent-cli",
+  "displayName": "Telegram User CLI (MTProto)",
+  "version": "0.2.0",
+  "description": "Minimalist, zero-media-bloat Telegram user-account CLI with folder visibility, minute-exact history queries, and file-staged write safety.",
+  "author": {
+    "name": "tg-agent-cli Contributors"
+  },
+  "repository": "https://github.com/local/tg-agent-cli",
+  "license": "MIT",
+  "keywords": [
+    "telegram",
+    "mtproto",
+    "cli",
+    "folders",
+    "write-safety"
+  ],
+  "icon": "./assets/logo.svg",
+  "defaultEnabled": true
+}

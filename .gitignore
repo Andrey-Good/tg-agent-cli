@@ -1,0 +1,24 @@
+# Build outputs & binaries
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Runtime state, secrets & logs
+*.bolt
+*.bolt.lock
+*.dpapi
+*.lock
+audit.jsonl
+.env
+.env.*
+
+# Local temp & cache
+*.tmp
+*.part
+tmp/
+.cache/
+tg-agent-media/

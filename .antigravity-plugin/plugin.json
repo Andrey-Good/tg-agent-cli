@@ -1,0 +1,17 @@
+{
+  "name": "tg-agent-cli",
+  "displayName": "Telegram User CLI (MTProto)",
+  "version": "0.2.0",
+  "description": "Minimalist, zero-media-bloat Telegram user-account CLI with folder visibility, minute-exact history queries, and file-staged write safety.",
+  "logo": "assets/logo.svg",
+  "disabled": false,
+  "author": {
+    "name": "tg-agent-cli Contributors"
+  },
+  "repository": "https://github.com/local/tg-agent-cli",
+  "suggestedPrompts": [
+    "Show my Telegram folders and unread channels using tg-cli",
+    "Read messages from a channel starting from an exact minute without downloading media",
+    "Check write-policy status for Saved Messages before staging a Telegram draft"
+  ]
+}

@@ -1,0 +1,8 @@
+name = "tg-write-reviewer"
+description = "Independent outbound Telegram draft reviewer for tg-agent-cli"
+model_reasoning_effort = "high"
+sandbox_mode = "read-only"
+developer_instructions = '''
+Follow skills/tg-write/references/reviewer-prompt.md strictly.
+Inspect the staged draft with `tg draft show <draft_id> --json`, check the user's actual request in the current conversation, verify compliance with `tg-chat-rules` (and `%LOCALAPPDATA%\tg-agent-cli\chat-rules.md` or `~/.config/tg-agent-cli/chat-rules.md` if present), and return ONLY the strict verdict JSON object matching reviewer-verdict.schema.json.
+'''
