@@ -94,10 +94,15 @@ func EvaluatePreToolUse(stdinJSON []byte, requestedFormat Format) Decision {
 }
 
 // FormatResponse serializes the hook Decision in the runtime's exact expected JSON schema.
-// CRITICAL: On Allow, ALWAYS emits `{}` (empty JSON object with NO allow/permissionDecision:"allow" key)
-// so enabling hooks never silently auto-approves arbitrary tool invocations across AGY, Claude, or Codex.
+//   - Claude Code & Codex: emit `{}` on Allow (true neutral pass-through; never auto-approves).
+//   - Antigravity (hooks.md §1): `decision` is REQUIRED on PreToolUse (`{}` is treated as a hard deny
+//     with empty reason!). Emit `{"decision":"ask"}` on Allow so AGY respects the user's Always-Allow
+//     cache / auto-execution policy without silently bypassing permission prompts.
 func FormatResponse(dec Decision) ([]byte, error) {
 	if dec.Allow {
+		if dec.Format == FormatAgy {
+			return []byte(`{"decision":"ask"}`), nil
+		}
 		return []byte("{}"), nil
 	}
 	switch dec.Format {
@@ -118,6 +123,12 @@ func FormatResponse(dec Decision) ([]byte, error) {
 }
 
 func detectFormat(payload map[string]any) Format {
+	if _, ok := payload["toolCall"]; ok {
+		return FormatAgy
+	}
+	if _, ok := payload["hookEventName"]; ok {
+		return FormatAgy
+	}
 	if _, ok := payload["toolName"]; ok {
 		return FormatAgy
 	}
@@ -147,6 +158,11 @@ func detectFormat(payload map[string]any) Format {
 }
 
 func extractToolName(payload map[string]any) string {
+	if tc, ok := payload["toolCall"].(map[string]any); ok {
+		if name, ok := tc["name"].(string); ok && name != "" {
+			return name
+		}
+	}
 	for _, k := range []string{"tool_name", "toolName", "tool", "stepType", "cortexStepType"} {
 		if s, ok := payload[k].(string); ok && s != "" {
 			return s
@@ -237,7 +253,7 @@ func checkProtectedPath(rawPath string) string {
 var (
 	// Matches `tg` or `tg.exe` (with optional quoted full path) invoking human-only subcommands.
 	tgHumanAuthRe    = regexp.MustCompile(`(?i)(?:^|[;&|(\s"'\\/])tg(?:\.exe)?["']?\s+(?:--[a-z0-9-]+\s+\S+\s+)*auth\s+(?:login|logout)(?:\s|$|[;&|])`)
-	tgHumanPolicyRe  = regexp.MustCompile(`(?i)(?:^|[;&|(\s"'\\/])tg(?:\.exe)?["']?\s+(?:--[a-z0-9-]+\s+\S+\s+)*policy\s+(?:init|allow|deny|remove)(?:\s|$|[;&|])`)
+	tgHumanPolicyRe  = regexp.MustCompile(`(?i)(?:^|[;&|(\s"'\\/])tg(?:\.exe)?["']?\s+(?:--[a-z0-9-]+\s+\S+\s+)*policy\s+(?:init|mode|allow|deny|remove)(?:\s|$|[;&|])`)
 	tgHumanConfirmRe = regexp.MustCompile(`(?i)(?:^|[;&|(\s"'\\/])tg(?:\.exe)?["']?\s+(?:--[a-z0-9-]+\s+\S+\s+)*confirm(?:\s|$|[;&|])`)
 )
 

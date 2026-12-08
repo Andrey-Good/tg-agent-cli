@@ -78,11 +78,12 @@ func TestHookAutoDetectionAndResponsesAcrossAgyClaudeCodex(t *testing.T) {
 }
 
 func TestHookNeutralEmptyObjectOnNonSensitiveCallsNeverAutoApproves(t *testing.T) {
-	// CRITICAL regression test for Opus audit #1:
-	// Non-sensitive tool calls MUST emit exact `{}` (NEVER `"allow"` or `"permissionDecision":"allow"`!)
-	// across AGY, Claude, and Codex so hooks never silently auto-approve arbitrary commands or edits.
+	// CRITICAL regression test for Opus audit #1 + live AGY hooks.md contract:
+	// - Claude Code & Codex MUST emit `{}` (neutral pass-through; NEVER "allow").
+	// - Antigravity requires `decision` on PreToolUse (`{}` denies with empty reason!), so AGY
+	//   emits `{"decision":"ask"}` (respects Always-Allow cache; NEVER auto-approves with "allow").
 	allowedInputs := []string{
-		`{"toolName":"read_file","toolInput":{"Path":"C:\\Users\\alice\\AppData\\Local\\Temp\\tg-agent-media\\123_photo.jpg"}}`,
+		`{"hookEventName":"PreToolUse","toolCall":{"id":"t1","name":"read_file","args":{"Path":"C:\\Users\\alice\\AppData\\Local\\Temp\\tg-agent-media\\123_photo.jpg"}}}`,
 		`{"toolName":"read_file","toolInput":{"Path":"C:\\Users\\alice\\AppData\\Local\\tg-agent-cli\\chat-rules.md"}}`,
 		`{"tool_name":"Bash","tool_input":{"command":"rm -rf /tmp/something"}}`,
 		`{"hook_event_name":"PreToolUse","turn_id":"t1","tool_name":"Bash","tool_input":{"command":"tg auth status --json"}}`,
@@ -107,8 +108,12 @@ func TestHookNeutralEmptyObjectOnNonSensitiveCallsNeverAutoApproves(t *testing.T
 			if err != nil {
 				t.Fatalf("FormatResponse failed: %v", err)
 			}
-			if string(raw) != "{}" {
-				t.Fatalf("format=%s: MUST emit exact '{}' on pass-through (never auto-approve!), got %s", fmtOpt, string(raw))
+			want := "{}"
+			if dec.Format == FormatAgy {
+				want = `{"decision":"ask"}`
+			}
+			if string(raw) != want {
+				t.Fatalf("format=%s resolved=%s: got %s, want %s (never emit allow!)", fmtOpt, dec.Format, string(raw), want)
 			}
 		}
 	}

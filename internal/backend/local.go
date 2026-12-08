@@ -222,6 +222,7 @@ func (b *LocalBackend) PolicyStatus(ctx context.Context) (*types.PolicyStatus, e
 	}
 	return &types.PolicyStatus{
 		Tier:           lp.Tier,
+		DefaultAction:  lp.Policy.DefaultAction,
 		Path:           lp.Path,
 		Valid:          true,
 		DenylistCount:  len(lp.Policy.Denylist),
@@ -261,12 +262,19 @@ func (b *LocalBackend) PolicyCheck(ctx context.Context, chat string) (*types.Pol
 	return res, nil
 }
 
-func (b *LocalBackend) PolicyInit(ctx context.Context, hardened bool) (*types.PolicyStatus, error) {
+func (b *LocalBackend) PolicyInit(ctx context.Context, hardened bool, defaultAction string) (*types.PolicyStatus, error) {
 	if err := b.requireConsole(); err != nil {
 		return nil, err
 	}
+	action := strings.ToLower(strings.TrimSpace(defaultAction))
+	if action == "" {
+		action = "deny"
+	}
+	if action != "deny" && action != "allow" {
+		return nil, tgerr.Usage(fmt.Sprintf("invalid --default-action %q: expected 'deny' or 'allow'", defaultAction))
+	}
 	if hardened && runtime.GOOS == "windows" && !b.isElevated() {
-		if err := b.ElevateSelfFn([]string{"--state-dir", b.StateDir, "policy", "init", "--hardened"}); err != nil {
+		if err := b.ElevateSelfFn([]string{"--state-dir", b.StateDir, "policy", "init", "--hardened", "--default-action", action}); err != nil {
 			return nil, err
 		}
 		return b.PolicyStatus(ctx)
@@ -297,7 +305,7 @@ func (b *LocalBackend) PolicyInit(ctx context.Context, hardened bool) (*types.Po
 		}
 	}
 
-	pol := policy.NewDefaultPolicy(b.now())
+	pol := policy.NewPolicy(b.now(), action)
 	targetPath := filepath.Join(dir, policy.PolicyFilename)
 	if err := writePolicyFileAtomic(targetPath, pol); err != nil {
 		return nil, err
@@ -313,11 +321,12 @@ func (b *LocalBackend) PolicyInit(ctx context.Context, hardened bool) (*types.Po
 
 	_ = b.Store.AppendAudit(ctx, types.AuditEvent{
 		Event:  "POLICY_INITIALIZED",
-		Detail: fmt.Sprintf("hardened=%v path=%s", hardened, targetPath),
+		Detail: fmt.Sprintf("hardened=%v default_action=%s path=%s", hardened, action, targetPath),
 	})
 
 	return &types.PolicyStatus{
 		Tier:           tierFromBool(hardened),
+		DefaultAction:  pol.DefaultAction,
 		Path:           targetPath,
 		Valid:          true,
 		DenylistCount:  0,
@@ -325,6 +334,43 @@ func (b *LocalBackend) PolicyInit(ctx context.Context, hardened bool) (*types.Po
 		UpdatedAtUTC:   pol.UpdatedAtUTC,
 		GlobalLimits:   pol.GlobalLimits,
 	}, nil
+}
+
+func (b *LocalBackend) PolicyMode(ctx context.Context, defaultAction string) (*types.PolicyStatus, error) {
+	if err := b.requireConsole(); err != nil {
+		return nil, err
+	}
+	action := strings.ToLower(strings.TrimSpace(defaultAction))
+	if action != "deny" && action != "allow" {
+		return nil, tgerr.Usage(fmt.Sprintf("invalid mode %q: expected 'deny' or 'allow'", defaultAction))
+	}
+	hardened := b.detectPolicyTier() == types.PolicyTierHardened
+	if hardened && runtime.GOOS == "windows" && !b.isElevated() {
+		if err := b.ElevateSelfFn([]string{"--state-dir", b.StateDir, "policy", "mode", action}); err != nil {
+			return nil, err
+		}
+		return b.PolicyStatus(ctx)
+	}
+	lp, err := policy.Load(b.PolicyLoadOpts)
+	if err != nil {
+		return nil, err
+	}
+	if err := policy.SetDefaultAction(lp.Policy, action, b.now()); err != nil {
+		return nil, err
+	}
+	if err := writePolicyFileAtomic(lp.Path, lp.Policy); err != nil {
+		return nil, err
+	}
+	if lp.Tier == types.PolicyTierHardened {
+		if err := winsec.HardenFile(lp.Path); err != nil {
+			return nil, err
+		}
+	}
+	_ = b.Store.AppendAudit(ctx, types.AuditEvent{
+		Event:  "POLICY_MODE_UPDATED",
+		Detail: fmt.Sprintf("default_action=%s tier=%s", action, lp.Tier),
+	})
+	return b.PolicyStatus(ctx)
 }
 
 func (b *LocalBackend) PolicyAllow(ctx context.Context, opts PolicyAllowOptions) (*types.PolicyStatus, error) {

@@ -74,7 +74,7 @@ func TestFullWritePipelinePrecedenceResumeDuplicateAndConfirmHuman(t *testing.T)
 	})
 
 	// Initialize dev policy, allow allowedChat & humanConfirmChat, deny deniedChat.
-	if _, err := lb.PolicyInit(ctx, false); err != nil {
+	if _, err := lb.PolicyInit(ctx, false, "deny"); err != nil {
 		t.Fatalf("PolicyInit failed: %v", err)
 	}
 	if _, err := lb.PolicyAllow(ctx, PolicyAllowOptions{Chat: "me", MaxLen: 4000, MaxPerHour: 1, Note: "Saved"}); err != nil {

@@ -26,19 +26,22 @@ import (
 
 // AuthLoginOptions configures `tg auth login`.
 type AuthLoginOptions struct {
-	UseQR        bool
-	Phone        string
-	APIID        int
-	APIHashStdin bool
-	Stdin        io.Reader
-	Stderr       io.Writer
+	UseQR         bool
+	Phone         string
+	APIID         int
+	APIHashStdin  bool
+	SaveCredsOnly bool
+	Stdin         io.Reader
+	Stderr        io.Writer
 }
 
 // AuthLogin runs interactive Telegram MTProto login (QR with MigrateTo & 2FA SRP, or Phone + 2FA SRP).
 // Enforces CONIN$ / /dev/tty console check BEFORE touching the network (exit code 9 if headless).
 func AuthLogin(ctx context.Context, st *store.Store, secrets *SecretStore, opts AuthLoginOptions) (*types.AuthStatusResult, error) {
-	if err := winsec.RequireInteractiveConsole(); err != nil {
-		return nil, err
+	if !opts.SaveCredsOnly {
+		if err := winsec.RequireInteractiveConsole(); err != nil {
+			return nil, err
+		}
 	}
 	stderr := opts.Stderr
 	if stderr == nil {
@@ -52,6 +55,23 @@ func AuthLogin(ctx context.Context, st *store.Store, secrets *SecretStore, opts 
 	apiID, apiHash, err := resolveLoginCredentials(ctx, secrets, opts, stdin, stderr)
 	if err != nil {
 		return nil, err
+	}
+
+	// Persist encrypted api_id / api_hash immediately (preserving any existing SessionData)
+	// so follow-up interactive `tg auth login --qr` needs zero secrets on the command line.
+	var existingSession []byte
+	if cur, lErr := secrets.Load(ctx); lErr == nil && cur != nil {
+		existingSession = cur.SessionData
+	}
+	if err := secrets.Save(ctx, &SecretEnvelope{
+		APIID:       apiID,
+		APIHash:     apiHash,
+		SessionData: existingSession,
+	}); err != nil {
+		return nil, err
+	}
+	if opts.SaveCredsOnly {
+		return &types.AuthStatusResult{Authenticated: len(existingSession) > 0}, nil
 	}
 
 	sessStorage := NewSessionStorage(secrets, apiID, apiHash)

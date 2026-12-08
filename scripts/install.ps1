@@ -231,7 +231,7 @@ function Build-AgyHooksJson {
     "enabled": true,
     "PreToolUse": [
       {
-        "matcher": "*",
+        "matcher": "run_command|read_file|view_file|write_file|edit_file",
         "hooks": [
           {
             "type": "command",

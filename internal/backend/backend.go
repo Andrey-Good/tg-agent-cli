@@ -75,7 +75,8 @@ type Backend interface {
 
 	PolicyStatus(ctx context.Context) (*types.PolicyStatus, error)
 	PolicyCheck(ctx context.Context, chat string) (*types.PolicyCheckResult, error)
-	PolicyInit(ctx context.Context, hardened bool) (*types.PolicyStatus, error)
+	PolicyInit(ctx context.Context, hardened bool, defaultAction string) (*types.PolicyStatus, error)
+	PolicyMode(ctx context.Context, defaultAction string) (*types.PolicyStatus, error)
 	PolicyAllow(ctx context.Context, opts PolicyAllowOptions) (*types.PolicyStatus, error)
 	PolicyDeny(ctx context.Context, opts PolicyDenyOptions) (*types.PolicyStatus, error)
 	PolicyRemove(ctx context.Context, opts PolicyRemoveOptions) (*types.PolicyStatus, error)

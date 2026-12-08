@@ -52,7 +52,10 @@ func (s *ServicePipeBackend) PolicyStatus(context.Context) (*types.PolicyStatus,
 func (s *ServicePipeBackend) PolicyCheck(context.Context, string) (*types.PolicyCheckResult, error) {
 	return nil, errServiceV2NotImplemented
 }
-func (s *ServicePipeBackend) PolicyInit(context.Context, bool) (*types.PolicyStatus, error) {
+func (s *ServicePipeBackend) PolicyInit(context.Context, bool, string) (*types.PolicyStatus, error) {
+	return nil, errServiceV2NotImplemented
+}
+func (s *ServicePipeBackend) PolicyMode(context.Context, string) (*types.PolicyStatus, error) {
 	return nil, errServiceV2NotImplemented
 }
 func (s *ServicePipeBackend) PolicyAllow(context.Context, PolicyAllowOptions) (*types.PolicyStatus, error) {

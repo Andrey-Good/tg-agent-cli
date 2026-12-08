@@ -142,8 +142,8 @@ func ValidatePolicy(p *types.Policy) error {
 	if p.SchemaVersion != types.SchemaVersion {
 		return tgerr.PolicyDenied(fmt.Sprintf("unsupported policy schema_version %d (expected %d)", p.SchemaVersion, types.SchemaVersion))
 	}
-	if p.DefaultAction != "deny" {
-		return tgerr.PolicyDenied(fmt.Sprintf("policy default_action must be \"deny\", got %q", p.DefaultAction))
+	if p.DefaultAction != "deny" && p.DefaultAction != "allow" {
+		return tgerr.PolicyDenied(fmt.Sprintf("policy default_action must be \"deny\" or \"allow\", got %q", p.DefaultAction))
 	}
 	if strings.TrimSpace(p.UpdatedAtUTC) == "" {
 		return tgerr.PolicyDenied("policy updated_at_utc is required")
@@ -280,36 +280,48 @@ func Evaluate(lp *LoadedPolicy, in CheckInput) (*types.PolicyCheckResult, error)
 		}
 	}
 
-	// Precedence 3: Default-Deny.
+	// Precedence 3: Default-Deny vs explicit Default-Allow (allow all except denylist).
+	matchedRule := "allowlist"
+	var effectiveMaxChars, chatCap int
+	var repliesOnly bool
+	confirmMode := types.ConfirmNone
+
 	if matched == nil {
-		res.MatchedRule = "default_deny"
-		res.Reason = "chat is not in allowlist (default_action=deny)"
-		return res, tgerr.PolicyDenied(fmt.Sprintf("chat %d is not in write-policy allowlist", in.ChatID))
+		if p.DefaultAction != "allow" {
+			res.MatchedRule = "default_deny"
+			res.Reason = "chat is not in allowlist (default_action=deny)"
+			return res, tgerr.PolicyDenied(fmt.Sprintf("chat %d is not in write-policy allowlist", in.ChatID))
+		}
+		matchedRule = "default_allow"
+		effectiveMaxChars = minInt(globalMaxChars, globalMaxChars, types.MaxTelegramUTF16Len)
+		chatCap = minInt(MaxEntrySendsPerHour, globalMaxSends, MaxEntrySendsPerHour)
+	} else {
+		effectiveMaxChars = minInt(matched.MaxMessageChars, globalMaxChars, types.MaxTelegramUTF16Len)
+		chatCap = matched.MaxSendsPerHour
+		repliesOnly = matched.RepliesOnly
+		if matched.Confirm != "" {
+			confirmMode = matched.Confirm
+		}
 	}
 
-	effectiveMaxChars := minInt(matched.MaxMessageChars, globalMaxChars, types.MaxTelegramUTF16Len)
-	chatRem := matched.MaxSendsPerHour - in.ChatSendsLast1h
+	chatRem := chatCap - in.ChatSendsLast1h
 	if chatRem < 0 {
 		chatRem = 0
 	}
-	confirmMode := matched.Confirm
-	if confirmMode == "" {
-		confirmMode = types.ConfirmNone
-	}
 
-	res.MatchedRule = "allowlist"
+	res.MatchedRule = matchedRule
 	res.Allowed = true
 	res.EffectiveMaxUTF16Chars = effectiveMaxChars
 	res.EffectiveChatSendsRemaining1h = chatRem
 	res.EffectiveGlobalSendsRemaining = globalRem
-	res.RepliesOnly = matched.RepliesOnly
+	res.RepliesOnly = repliesOnly
 	res.Confirm = confirmMode
 
 	if !in.CheckSendConstraints {
 		return res, nil
 	}
 
-	if matched.RepliesOnly && (in.ReplyToMsgID == nil || *in.ReplyToMsgID <= 0) {
+	if repliesOnly && (in.ReplyToMsgID == nil || *in.ReplyToMsgID <= 0) {
 		res.Allowed = false
 		res.Reason = "chat policy enforces replies_only (--reply-to <msg_id> required)"
 		return res, tgerr.PolicyDenied(fmt.Sprintf("chat %d requires --reply-to (replies_only=true)", in.ChatID))
@@ -322,10 +334,10 @@ func Evaluate(lp *LoadedPolicy, in CheckInput) (*types.PolicyCheckResult, error)
 	}
 
 	if !in.SkipRateLimits {
-		if in.ChatSendsLast1h >= matched.MaxSendsPerHour {
+		if in.ChatSendsLast1h >= chatCap {
 			res.Allowed = false
-			res.Reason = fmt.Sprintf("per-chat hourly send cap reached (%d/%d)", in.ChatSendsLast1h, matched.MaxSendsPerHour)
-			return res, tgerr.PolicyDenied(fmt.Sprintf("per-chat hourly send limit reached for chat %d (%d/%d)", in.ChatID, in.ChatSendsLast1h, matched.MaxSendsPerHour))
+			res.Reason = fmt.Sprintf("per-chat hourly send cap reached (%d/%d)", in.ChatSendsLast1h, chatCap)
+			return res, tgerr.PolicyDenied(fmt.Sprintf("per-chat hourly send limit reached for chat %d (%d/%d)", in.ChatID, in.ChatSendsLast1h, chatCap))
 		}
 		if in.GlobalSendsLast1h >= globalMaxSends {
 			res.Allowed = false
@@ -339,9 +351,17 @@ func Evaluate(lp *LoadedPolicy, in CheckInput) (*types.PolicyCheckResult, error)
 
 // NewDefaultPolicy constructs an empty, default-deny v1 policy.
 func NewDefaultPolicy(now time.Time) *types.Policy {
+	return NewPolicy(now, "deny")
+}
+
+// NewPolicy constructs an empty v1 policy with explicit default_action ("deny" or "allow").
+func NewPolicy(now time.Time, defaultAction string) *types.Policy {
+	if defaultAction != "allow" {
+		defaultAction = "deny"
+	}
 	return &types.Policy{
 		SchemaVersion: types.SchemaVersion,
-		DefaultAction: "deny",
+		DefaultAction: defaultAction,
 		GlobalLimits: &types.GlobalLimits{
 			MaxMessageChars: DefaultGlobalMaxChars,
 			MaxSendsPerHour: DefaultGlobalMaxSendsPerHour,
@@ -350,6 +370,20 @@ func NewDefaultPolicy(now time.Time) *types.Policy {
 		Allowlist:    []types.AllowEntry{},
 		UpdatedAtUTC: now.UTC().Format(time.RFC3339),
 	}
+}
+
+// SetDefaultAction updates default_action ("deny" or "allow") without altering existing lists.
+func SetDefaultAction(p *types.Policy, defaultAction string, now time.Time) error {
+	if p == nil {
+		return tgerr.PolicyDenied("policy is nil")
+	}
+	action := strings.ToLower(strings.TrimSpace(defaultAction))
+	if action != "deny" && action != "allow" {
+		return tgerr.Usage(fmt.Sprintf("invalid default_action %q: expected 'deny' or 'allow'", defaultAction))
+	}
+	p.DefaultAction = action
+	p.UpdatedAtUTC = now.UTC().Format(time.RFC3339)
+	return ValidatePolicy(p)
 }
 
 // AllowChat adds or updates an allowlist rule. Refuses chats currently in denylist until explicitly removed.

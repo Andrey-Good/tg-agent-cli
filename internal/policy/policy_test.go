@@ -112,6 +112,21 @@ func TestPolicyPrecedenceDenylistAllowlistDefaultDeny(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("expected --resume SkipRateLimits to pass, got %v", err)
 	}
+
+	// 8. Explicit default_action="allow" allows unlisted chats while STILL enforcing Denylist and caps!
+	allowAllPol := NewPolicy(t0, "allow")
+	if err := DenyChat(allowAllPol, types.DenyEntry{ChatID: -1001111111111, Note: "Blocked"}, t0); err != nil {
+		t.Fatal(err)
+	}
+	lpAllowAll := &LoadedPolicy{Policy: allowAllPol, Tier: types.PolicyTierDevUnprotected}
+	res, err = Evaluate(lpAllowAll, CheckInput{ChatID: 999999, UTF16Len: 100, CheckSendConstraints: true})
+	if err != nil || !res.Allowed || res.MatchedRule != "default_allow" {
+		t.Fatalf("expected default_allow for unlisted chat, got res=%+v err=%v", res, err)
+	}
+	res, err = Evaluate(lpAllowAll, CheckInput{ChatID: -1001111111111, UTF16Len: 10, CheckSendConstraints: true})
+	if tgerr.ExitCodeOf(err) != tgerr.ExitPolicyDenied || res.Allowed || res.MatchedRule != "denylist" {
+		t.Fatalf("denylist MUST still block under default_action=allow, got res=%+v err=%v", res, err)
+	}
 }
 
 func TestAllowChatRefusesDeniedChatUntilExplicitlyRemoved(t *testing.T) {
@@ -141,7 +156,7 @@ func TestFailClosedParsingAndHardenedACLHook(t *testing.T) {
 	}{
 		{"corrupt_json", `{not json`},
 		{"unknown_field", `{"schema_version":1,"default_action":"deny","denylist":[],"allowlist":[],"updated_at_utc":"2026-12-08T12:00:00Z","evil":true}`},
-		{"default_action_allow", `{"schema_version":1,"default_action":"allow","denylist":[],"allowlist":[],"updated_at_utc":"2026-12-08T12:00:00Z"}`},
+		{"default_action_invalid", `{"schema_version":1,"default_action":"maybe","denylist":[],"allowlist":[],"updated_at_utc":"2026-12-08T12:00:00Z"}`},
 		{"missing_denylist", `{"schema_version":1,"default_action":"deny","allowlist":[],"updated_at_utc":"2026-12-08T12:00:00Z"}`},
 		{"string_chat_id", `{"schema_version":1,"default_action":"deny","denylist":[{"chat_id":"@handle"}],"allowlist":[],"updated_at_utc":"2026-12-08T12:00:00Z"}`},
 		{"zero_chat_id", `{"schema_version":1,"default_action":"deny","denylist":[],"allowlist":[{"chat_id":0,"max_message_chars":100,"max_sends_per_hour":5}],"updated_at_utc":"2026-12-08T12:00:00Z"}`},

@@ -111,14 +111,15 @@ type PolicyCheckResult struct {
 
 // PolicyStatus matches `tg policy status --json`.
 type PolicyStatus struct {
-	Tier          PolicyTier    `json:"tier"`
-	Path          string        `json:"path"`
-	Valid         bool          `json:"valid"`
-	Error         string        `json:"error,omitempty"`
-	DenylistCount int           `json:"denylist_count"`
-	AllowlistCount int          `json:"allowlist_count"`
-	UpdatedAtUTC  string        `json:"updated_at_utc,omitempty"`
-	GlobalLimits  *GlobalLimits `json:"global_limits,omitempty"`
+	Tier           PolicyTier    `json:"tier"`
+	DefaultAction  string        `json:"default_action,omitempty"`
+	Path           string        `json:"path"`
+	Valid          bool          `json:"valid"`
+	Error          string        `json:"error,omitempty"`
+	DenylistCount  int           `json:"denylist_count"`
+	AllowlistCount int           `json:"allowlist_count"`
+	UpdatedAtUTC   string        `json:"updated_at_utc,omitempty"`
+	GlobalLimits   *GlobalLimits `json:"global_limits,omitempty"`
 }
 
 // WriteSession is persisted per chat_id in bbolt bucket `write_sessions`.

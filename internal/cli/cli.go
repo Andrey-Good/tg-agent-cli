@@ -223,10 +223,11 @@ func newAuthCmd(opts Options, gf *globalFlags, getCtx ctxFactory) *cobra.Command
 	}
 
 	var (
-		useQR        bool
-		phone        string
-		apiID        int
-		apiHashStdin bool
+		useQR         bool
+		phone         string
+		apiID         int
+		apiHashStdin  bool
+		saveCredsOnly bool
 	)
 	loginCmd := &cobra.Command{
 		Use:   "login",
@@ -246,18 +247,23 @@ func newAuthCmd(opts Options, gf *globalFlags, getCtx ctxFactory) *cobra.Command
 				return err
 			}
 			res, err := be.AuthLogin(ctx, tgclient.AuthLoginOptions{
-				UseQR:        useQR,
-				Phone:        phone,
-				APIID:        apiID,
-				APIHashStdin: apiHashStdin,
-				Stdin:        opts.Stdin,
-				Stderr:       opts.Stderr,
+				UseQR:         useQR,
+				Phone:         phone,
+				APIID:         apiID,
+				APIHashStdin:  apiHashStdin,
+				SaveCredsOnly: saveCredsOnly,
+				Stdin:         opts.Stdin,
+				Stderr:        opts.Stderr,
 			})
 			if err != nil {
 				return err
 			}
 			if gf.JSON {
 				return format.WriteSuccessJSON(opts.Stdout, nil, res)
+			}
+			if saveCredsOnly {
+				_, err = fmt.Fprintf(opts.Stdout, "credentials_saved=true authenticated=%v\n", res.Authenticated)
+				return err
 			}
 			_, err = fmt.Fprintf(opts.Stdout, "authenticated=true user_id=%d username=%s policy_tier=%s\n", res.UserID, res.Username, res.PolicyTier)
 			return err
@@ -267,6 +273,7 @@ func newAuthCmd(opts Options, gf *globalFlags, getCtx ctxFactory) *cobra.Command
 	loginCmd.Flags().StringVar(&phone, "phone", "", "Authenticate via phone number in E.164 format")
 	loginCmd.Flags().IntVar(&apiID, "api-id", 0, "Telegram Core api_id from my.telegram.org")
 	loginCmd.Flags().BoolVar(&apiHashStdin, "api-hash-stdin", false, "Read Telegram Core api_hash from stdin (interactive CONIN$ still required)")
+	loginCmd.Flags().BoolVar(&saveCredsOnly, "save-creds-only", false, "Encrypt and save api_id/api_hash into OS secret store without starting interactive login")
 
 	statusCmd := &cobra.Command{
 		Use:   "status",
@@ -980,8 +987,8 @@ func newPolicyCmd(opts Options, gf *globalFlags, getCtx ctxFactory) *cobra.Comma
 			if gf.JSON {
 				return format.WriteSuccessJSON(opts.Stdout, nil, st)
 			}
-			_, err = fmt.Fprintf(opts.Stdout, "tier=%s valid=%v allowlist=%d denylist=%d path=%s\n",
-				st.Tier, st.Valid, st.AllowlistCount, st.DenylistCount, st.Path)
+			_, err = fmt.Fprintf(opts.Stdout, "tier=%s default_action=%s valid=%v allowlist=%d denylist=%d path=%s\n",
+				st.Tier, st.DefaultAction, st.Valid, st.AllowlistCount, st.DenylistCount, st.Path)
 			return err
 		},
 	}
@@ -1015,10 +1022,11 @@ func newPolicyCmd(opts Options, gf *globalFlags, getCtx ctxFactory) *cobra.Comma
 	var (
 		initHardened       bool
 		initDevUnprotected bool
+		initDefaultAction  string
 	)
 	initCmd := &cobra.Command{
 		Use:   "init",
-		Short: "Initialize default-deny write-policy.json (--hardened default on Windows)",
+		Short: "Initialize write-policy.json (--hardened default on Windows; --default-action deny|allow)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if initHardened && initDevUnprotected {
@@ -1034,19 +1042,43 @@ func newPolicyCmd(opts Options, gf *globalFlags, getCtx ctxFactory) *cobra.Comma
 			if err != nil {
 				return err
 			}
-			st, err := be.PolicyInit(ctx, hardened)
+			st, err := be.PolicyInit(ctx, hardened, initDefaultAction)
 			if err != nil {
 				return err
 			}
 			if gf.JSON {
 				return format.WriteSuccessJSON(opts.Stdout, nil, st)
 			}
-			_, err = fmt.Fprintf(opts.Stdout, "initialized=true tier=%s path=%s\n", st.Tier, st.Path)
+			_, err = fmt.Fprintf(opts.Stdout, "initialized=true tier=%s default_action=%s path=%s\n", st.Tier, st.DefaultAction, st.Path)
 			return err
 		},
 	}
 	initCmd.Flags().BoolVar(&initHardened, "hardened", false, "Initialize Admin-owned D:P policy in %ProgramData% + HKLM (default on Windows)")
 	initCmd.Flags().BoolVar(&initDevUnprotected, "dev-unprotected", false, "Initialize local user-owned dev policy in state directory")
+	initCmd.Flags().StringVar(&initDefaultAction, "default-action", "deny", "Default action for unlisted chats: deny (allowlist-only) or allow (allow all except denylist)")
+
+	modeCmd := &cobra.Command{
+		Use:   "mode <deny|allow>",
+		Short: "Switch default_action between deny (allowlist-only) and allow (all except denylist)",
+		Args:  exactArgsUsage(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel, dur := getCtx(cmd, 2*time.Minute)
+			defer cancel()
+			be, err := opts.BackendFactory(dur)
+			if err != nil {
+				return err
+			}
+			st, err := be.PolicyMode(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			if gf.JSON {
+				return format.WriteSuccessJSON(opts.Stdout, nil, st)
+			}
+			_, err = fmt.Fprintf(opts.Stdout, "updated=true tier=%s default_action=%s allowlist=%d denylist=%d\n", st.Tier, st.DefaultAction, st.AllowlistCount, st.DenylistCount)
+			return err
+		},
+	}
 
 	var (
 		allowMaxLen      int
@@ -1189,7 +1221,7 @@ func newPolicyCmd(opts Options, gf *globalFlags, getCtx ctxFactory) *cobra.Comma
 	_ = removeCmd.Flags().MarkHidden("resolved-handle")
 	_ = removeCmd.Flags().MarkHidden("resolved-title")
 
-	polCmd.AddCommand(statusCmd, checkCmd, initCmd, allowCmd, denyCmd, removeCmd)
+	polCmd.AddCommand(statusCmd, checkCmd, initCmd, modeCmd, allowCmd, denyCmd, removeCmd)
 	return polCmd
 }
 
