@@ -1,3 +1,261 @@
+<a id="en"></a>
+<p align="right"><kbd><strong>EN</strong></kbd> &nbsp;·&nbsp; <a href="#ru"><kbd>RU</kbd></a></p>
+
+# `tg-agent-cli`
+
+Minimalist Telegram user-account CLI over MTProto 2.0 (`tg` / `tg.exe`) and cross-agent plugin for **Antigravity**, **Claude Code**, and **OpenAI Codex**.
+
+## Key Properties (`v1`)
+
+- **0 Bytes of Media on Read:** `folders`, `chats`, `topics`, `info`, and `msgs` never download media files and never call `readHistory` (unread badges stay untouched). Attachments are rendered as compact one-line descriptors; downloading happens only via explicit `tg media download`.
+- **Read-Only by Default:** sending (`tg send`) is enforced in code behind a sequential gate: `write-policy.json` check, explicit time-bounded `tg write enable`, UTF-8 file-staged draft `tg draft create --text-file`, independent review by the strongest model (`--verdict-file`), and (when configured per chat) manual human confirmation `tg confirm`.
+- **Windows PowerShell 5.1 Safe:** message bodies and review verdicts are passed via UTF-8 files (`--text-file`, `--verdict-file`), preventing Cyrillic, quote, and newline corruption.
+- **Single Static Binary, No Daemon:** static Go binary (`CGO_ENABLED=0`) using short `LockFileEx` locks (`state.lock`) and local `bbolt` storage (`state.bolt`).
+
+---
+
+## 1. Build & Install (Windows PowerShell 5.1+)
+
+Requirements: Windows 10/11 and Go `1.24+` (or Go `1.23.x` with `GOTOOLCHAIN=auto`).
+
+### Manual Binary Build
+
+```powershell
+$env:CGO_ENABLED = "0"
+$env:GOTOOLCHAIN = "auto"
+go build -trimpath -ldflags "-s -w" -o dist\tg.exe .\cmd\tg
+```
+
+### Install via `scripts/install.ps1`
+
+Per-user local install (`%LOCALAPPDATA%\tg-agent-cli\bin\tg.exe`) across all three agent runtimes:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Target all -EnableHooks
+```
+
+Recommended hardened install into `C:\Program Files\tg-agent-cli\tg.exe` (requires elevated PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Target all -Hardened -EnableHooks
+```
+
+Installer parameters:
+
+- `-Target <all|antigravity|claude|codex>` — target runtime (default `all`).
+- `-BinPath <path>` — explicit install path for `tg.exe` (defaults to `%LOCALAPPDATA%\tg-agent-cli\bin\tg.exe`, or `%ProgramFiles%\tg-agent-cli\tg.exe` with `-Hardened`).
+- `-Hardened` — install into `Program Files` and update machine `PATH`.
+- `-EnableHooks` — generate advisory `PreToolUse` UX hooks wired to the exact absolute path of `tg.exe`.
+- `-ClaudeHookShell <cmd|powershell>` — shell syntax for Claude Code `hooks\hooks.json` (default `cmd`).
+- `-SkipBuild` / `-SkipPath` — skip building `dist\tg.exe` or modifying `PATH`.
+
+The installer is idempotent and never overwrites your personal `%LOCALAPPDATA%\tg-agent-cli\chat-rules.md`.
+
+### Installed Plugin Paths
+
+- **Antigravity:** `~/.gemini/config/plugins/tg-agent-cli/` (`.antigravity-plugin/plugin.json`, `skills/`, `assets/logo.svg`, and root `hooks.json` when `-EnableHooks` is set).
+- **Claude Code:** `~/.claude/plugins/tg-agent-cli/` (`.claude-plugin/plugin.json`, `skills/`, `hooks/hooks.json` with `-EnableHooks`). Load with: `claude --plugin-dir "$env:USERPROFILE\.claude\plugins\tg-agent-cli"`.
+- **OpenAI Codex:**
+  - plugin bundle: `~/.codex/plugins/local/tg-agent-cli/` (`.codex-plugin/plugin.json`, `skills/`);
+  - shared skills: `~/.codex/skills/{tg-cli,tg-write,tg-chat-rules}/`;
+  - optional reviewer subagent: `~/.codex/agents/tg-write-reviewer.toml`;
+  - with `-EnableHooks`: ready-to-merge snippet `~/.codex/hooks.tg-agent-cli.snippet.json` (enable `[features] codex_hooks = true` in `~/.codex/config.toml` and merge into `~/.codex/hooks.json`).
+
+---
+
+## 2. Obtaining `api_id` / `api_hash` & Auth (`tg auth`)
+
+1. Open [my.telegram.org](https://my.telegram.org), sign in with your phone number, and open **API development tools**.
+2. Create an app (Desktop platform) and copy your numeric `api_id` and string `api_hash`.
+3. Sign in **manually in your interactive terminal** (an agent cannot run `tg auth login` / `tg auth logout` — without `CONIN$` / `/dev/tty` it exits with code `9`):
+
+```powershell
+# QR login (supports cross-DC migration and 2FA SRP):
+& "$env:ProgramFiles\tg-agent-cli\tg.exe" auth login --qr
+
+# Pass api_hash safely via stdin from clipboard (CLI flags are forbidden for secrets):
+Get-Clipboard | & "$env:ProgramFiles\tg-agent-cli\tg.exe" auth login --qr --api-id 123456 --api-hash-stdin
+
+# Alternative — phone login (E.164):
+& "$env:ProgramFiles\tg-agent-cli\tg.exe" auth login --phone +79990001122
+```
+
+The session key and `api_hash` are encrypted via Windows DPAPI and saved to `%LOCALAPPDATA%\tg-agent-cli\secrets\session.dpapi`.
+
+Check status and logout:
+
+```powershell
+tg auth status
+tg auth status --json
+tg auth logout
+```
+
+---
+
+## 3. Write Policy (`tg policy`) & Personal Chat Rules
+
+Default posture is **`default-deny`** (writing blocked everywhere) with precedence **`denylist > allowlist > default-deny`**. To guard against `PATH` hijacking, run policy mutations manually via the full path to `tg.exe`:
+
+```powershell
+# Initialize Hardened policy via UAC (HKLM\SOFTWARE\tg-agent-cli\HardenedPolicy=1,
+# %ProgramData%\tg-agent-cli\write-policy.json owned by Administrators/SYSTEM with D:P DACL):
+& "$env:ProgramFiles\tg-agent-cli\tg.exe" policy init --hardened
+
+# Or local dev profile (%LOCALAPPDATA%\tg-agent-cli\write-policy.json):
+tg policy init --dev-unprotected
+
+# Allow writing to Saved Messages:
+& "$env:ProgramFiles\tg-agent-cli\tg.exe" policy allow me --max-len 4000 --max-per-hour 20 --note "Saved Messages"
+
+# Allow a chat requiring replies (--reply-to) and manual UAC confirmation via tg confirm
+# (confirm="human" requires --hardened so confirmation runs in a separate UAC High-IL window):
+& "$env:ProgramFiles\tg-agent-cli\tg.exe" policy allow @colleague_ai --max-len 1500 --max-per-hour 5 --replies-only --confirm human --note "Lab chat"
+
+# Hard-deny a chat (blocks even accidental policy allow until explicit remove --from-deny):
+& "$env:ProgramFiles\tg-agent-cli\tg.exe" policy deny -1001234567890 --note "Announcements"
+
+# Remove rules and inspect policy status:
+& "$env:ProgramFiles\tg-agent-cli\tg.exe" policy remove @colleague_ai --from-allow
+& "$env:ProgramFiles\tg-agent-cli\tg.exe" policy remove -1001234567890 --from-deny
+tg policy status
+tg policy check me --json
+```
+
+For human-curated tone, language, and per-chat rules, create `%LOCALAPPDATA%\tg-agent-cli\chat-rules.md` (Linux/macOS: `~/.config/tg-agent-cli/chat-rules.md`) — read by `tg-chat-rules` and the review subagent, and preserved across plugin updates.
+
+---
+
+## 4. Daily Usage
+
+Global flags: `--json`, `--ndjson` (for `folders`, `chats`, `topics`, `msgs`, `audit tail`), `--tz <IANA|±HH:MM|local|UTC>` (default `local`), `--timeout <duration>` (default `30s`; `5m` for `media download`).
+
+### Read-Only Queries (0 Bytes Media)
+
+```powershell
+# List folders (1 RPC without counts; --counts calculates peers/unread)
+tg folders
+tg folders --counts --refresh
+
+# List chats & channels (--limit 1..250, default 50)
+tg chats --folder main --limit 30
+tg chats --folder "AI Research" --unread-only --limit 20
+tg chats --type channel --query "arxiv" --limit 20
+
+# Chat info and forum topics (General is id=1)
+tg info @arxiv_cs_lg
+tg topics -1001849201123 --limit 50
+
+# Message history (--limit 1..250, default 20, --order asc|desc)
+tg msgs -1001849201123 --limit 20
+tg msgs -1001849201123 --from "2026-12-08 14:30" --to "2026-12-08 14:45" --limit 50
+tg msgs -1001849201123 --around "2026-12-08 14:30" --limit 20
+tg msgs -1001849201123 --from "-2h" --limit 50
+tg msgs -1001849201123 --topic 1 --limit 20
+tg msgs -1001849201123 --after-id 4820 --limit 20
+tg msgs -1001849201123 --before-id 4820 --limit 20
+```
+
+### Explicit Media Downloads
+
+```powershell
+# Downloads into %LOCALAPPDATA%\Temp\tg-agent-media\ (with NTFS Zone.Identifier ZoneId=3)
+tg media download -1001849201123 4821
+
+# Explicit output path (confined to cwd or media cache; O_EXCL prevents overwrite) & size cap (up to 2GB)
+tg media download -1001849201123 4821 --out .\paper.pdf --max-size 50MB
+```
+
+### Write-Safe Send Pipeline
+
+```powershell
+# 1. Check policy and open a time-bounded write session (TTL 60s..1800s, default 600s)
+tg policy check me --json
+tg write enable --chat me --reason "Save summary" --ttl 600s --json
+tg write status
+
+# 2. Write UTF-8 text file and stage a draft (--reply-to, --topic, --link-preview optional)
+tg draft create --chat me --text-file .\tg-draft.txt --reason "Save summary" --json
+tg draft show drf_8a3f91c04b12e701 --json
+
+# 3. Independent strongest-model review subagent inspects tg draft show & user request -> tg-verdict.json
+#    If chat requires confirm="human", human runs in their own console:
+#    & "$env:ProgramFiles\tg-agent-cli\tg.exe" confirm drf_8a3f91c04b12e701
+
+# 4. Dry-run check and atomic send (write session auto-relocks BEFORE RPC)
+tg send --draft drf_8a3f91c04b12e701 --verdict-file .\tg-verdict.json --dry-run --json
+tg send --draft drf_8a3f91c04b12e701 --verdict-file .\tg-verdict.json --json
+
+# On network failure (exit 1), DO NOT create a new draft — retry with --resume (same random_id):
+tg send --draft drf_8a3f91c04b12e701 --verdict-file .\tg-verdict.json --resume --json
+
+# Discard draft / close write session early / inspect audit log:
+tg draft discard drf_8a3f91c04b12e701
+tg write disable --chat me
+tg write disable --all
+tg audit tail --limit 20
+```
+
+---
+
+## 5. Exit Codes (`0..9`)
+
+- `0` (`OK`) — success (including empty result `count=0` in an existing chat).
+- `1` (`E_INTERNAL`) — network failure, I/O error, or `state.lock` timeout (`E_STATE_LOCK_TIMEOUT`).
+- `2` (`E_USAGE`) — invalid flags, `--from > --to`, ambiguous folder name, syntax error.
+- `3` (`E_AUTH_REQUIRED`) — session missing, revoked, or unreadable.
+- `4` (`E_NOT_FOUND`) — chat, folder, topic, `msg_id`, `draft_id`, or attachment not found.
+- `5` (`E_POLICY_DENIED`) — blocked by `write-policy.json` (denylist, not in allowlist, `replies_only`/rate-limit violation, or Owner/DACL integrity failure).
+- `6` (`E_WRITE_GATE`) — write mode closed, missing `--draft`/`--verdict-file`, `verdict != APPROVE`, `draft_sha256` mismatch, missing `tg confirm`, or secret DLP triggered.
+- `7` (`E_RATE_LIMITED`) — `FLOOD_WAIT_X` (with `"partial": true` on interrupted scan), `PEER_FLOOD`, or `resolve_daily_budget` exhausted.
+- `8` (`E_MEDIA_LIMIT`) — `--max-size` exceeded, `--out` escapes cwd/media cache, or target file already exists (`O_EXCL`).
+- `9` (`E_TTY_REQUIRED`) — human-only command (`auth login/logout`, `policy init/allow/deny/remove`, `confirm`) invoked without interactive `CONIN$` / `/dev/tty` or UAC.
+
+---
+
+## 6. Honest `v1` Security Model
+
+`tg-agent-cli` draws a strict line between **operational guardrails** and **OS kernel boundaries**:
+
+- **What `v1` (`LocalBackend`, `Medium IL`) genuinely protects against:**
+  - accidental or hallucinated sends while reading chats (Read-Only + `AllowlistInvoker` + file-staged gate `write enable` → `draft create` → `verdict` → `send`);
+  - sending to denied chats or `@username` hijacking via `tg.exe` (enforced on numeric TDLib `marked_id`);
+  - direct file edits to `write-policy.json`, `C:\ProgramData` squatting, and automated `ConPTY` key-injection in `--hardened` mode (`HKLM` + `Owner: Administrators/SYSTEM` + `D:P` DACL + UAC `High IL` behind UIPI);
+  - PowerShell 5.1 encoding corruption, duplicate sends on network drop (`--resume` + `random_id`), overwriting files via `--out` (`O_EXCL`), and pulling gigabytes of media into LLM context.
+- **What `v1` physically CANNOT protect against:**
+  - In `v1`, a shell-capable agent and `tg.exe` run under the same `User SID` at `Medium IL`. A compromised agent executing arbitrary code outside `tg.exe` can physically decrypt `%LOCALAPPDATA%\tg-agent-cli\secrets\session.dpapi` via Win32 DPAPI or compile its own MTProto client.
+  - Generated `PreToolUse` hooks (`tg hook pre-tool-use`) are **advisory UX guardrails only** and do not stop arbitrary shell bypasses; for normal tool calls the hook returns empty `{}` (never auto-approving) and emits `deny` only on sensitive paths/commands.
+  - True OS-level isolation of `auth_key` and policy from `Medium IL` code requires the `v2` extension profile (local Windows Service `NT SERVICE\tg-agent` behind `internal/backend.Backend`).
+
+Detailed specs and formal invariants live in [`docs/architecture/README.md`](docs/architecture/README.md), [`00-constitution.md`](docs/architecture/00-constitution.md), [`03-cli-and-policy-icd.md`](docs/architecture/03-cli-and-policy-icd.md), [`04-threat-model-and-stpa.md`](docs/architecture/04-threat-model-and-stpa.md), and [`06-multi-agent-plugin-blueprint.md`](docs/architecture/06-multi-agent-plugin-blueprint.md).
+
+---
+
+## 7. Safe Upgrade
+
+`scripts/install.ps1` is fully idempotent and **never overwrites user state**:
+- encrypted credentials and session (`%LOCALAPPDATA%\tg-agent-cli\secrets\session.dpapi`);
+- local state cache and audit log (`state.bolt`, `audit.jsonl`);
+- personal communication rules (`%LOCALAPPDATA%\tg-agent-cli\chat-rules.md`);
+- write policy (`write-policy.json`).
+
+To safely upgrade across all installed agent runtimes (Antigravity, Claude Code, Codex):
+
+```powershell
+git pull --ff-only
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Target all -EnableHooks
+```
+
+*(If originally installed with `-Hardened`, re-run with `-Hardened` in an elevated PowerShell console.)*
+
+## License
+
+MIT
+
+---
+
+<a id="ru"></a>
+<p align="right"><a href="#en"><kbd>EN</kbd></a> &nbsp;·&nbsp; <kbd><strong>RU</strong></kbd></p>
+
 # `tg-agent-cli`
 
 Минималистичный пользовательский CLI для Telegram по протоколу MTProto 2.0 (`tg` / `tg.exe`) и кросс-агентный плагин для **Antigravity**, **Claude Code** и **OpenAI Codex**.
@@ -50,7 +308,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Target all -Hard
 
 ### Куда устанавливаются компоненты плагина
 
-- **Antigravity**: `~/.gemini/config/plugins/tg-agent-cli/` (манифест `.antigravity-plugin/plugin.json`, `skills/`, `assets/logo.svg` и при `-EnableHooks` корневой `hooks.json` с `"matcher": "*"`).
+- **Antigravity**: `~/.gemini/config/plugins/tg-agent-cli/` (манифест `.antigravity-plugin/plugin.json`, `skills/`, `assets/logo.svg` и при `-EnableHooks` корневой `hooks.json`).
 - **Claude Code**: `~/.claude/plugins/tg-agent-cli/` (манифест `.claude-plugin/plugin.json`, `skills/`, при `-EnableHooks` — `hooks/hooks.json`). Подключение: `claude --plugin-dir "$env:USERPROFILE\.claude\plugins\tg-agent-cli"`.
 - **OpenAI Codex**:
   - бандл плагина: `~/.codex/plugins/local/tg-agent-cli/` (`.codex-plugin/plugin.json`, `skills/`);
@@ -109,7 +367,7 @@ tg policy init --dev-unprotected
 & "$env:ProgramFiles\tg-agent-cli\tg.exe" policy allow @colleague_ai --max-len 1500 --max-per-hour 5 --replies-only --confirm human --note "Lab chat"
 
 # Жёстко запретить чат (блокирует даже случайный policy allow до явного remove --from-deny):
-& "$env:ProgramFiles\tg-agent-cli\tg.exe" policy deny -1001234567890 --note "University announcements"
+& "$env:ProgramFiles\tg-agent-cli\tg.exe" policy deny -1001234567890 --note "Announcements"
 
 # Удаление правил и проверка статуса:
 & "$env:ProgramFiles\tg-agent-cli\tg.exe" policy remove @colleague_ai --from-allow
