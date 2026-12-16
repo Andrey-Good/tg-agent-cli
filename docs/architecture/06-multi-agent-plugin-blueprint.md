@@ -57,7 +57,7 @@ tg-agent-cli/
   "author": {
     "name": "tg-agent-cli Contributors"
   },
-  "repository": "https://github.com/local/tg-agent-cli",
+  "repository": "https://github.com/Andrey-Good/tg-agent-cli",
   "suggestedPrompts": [
     "Show my Telegram folders and unread channels using tg-cli",
     "Read messages from a channel starting from an exact minute without downloading media",
@@ -77,7 +77,7 @@ tg-agent-cli/
   "author": {
     "name": "tg-agent-cli Contributors"
   },
-  "repository": "https://github.com/local/tg-agent-cli",
+  "repository": "https://github.com/Andrey-Good/tg-agent-cli",
   "license": "MIT",
   "keywords": ["telegram", "mtproto", "cli", "folders", "write-safety"],
   "icon": "./assets/logo.svg",
@@ -97,7 +97,7 @@ tg-agent-cli/
   "author": {
     "name": "tg-agent-cli Contributors"
   },
-  "repository": "https://github.com/local/tg-agent-cli",
+  "repository": "https://github.com/Andrey-Good/tg-agent-cli",
   "license": "MIT",
   "keywords": ["telegram", "mtproto", "cli", "folders", "write-safety"],
   "skills": "./skills/",

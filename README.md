@@ -224,3 +224,26 @@ tg audit tail --limit 20
   - Настоящая изоляция `auth_key` и политики от кода в `Medium IL` достигается профилем расширения `v2` (локальная служба Windows `NT SERVICE\tg-agent` за интерфейсом `internal/backend.Backend`).
 
 Подробные спецификации и формальные инварианты находятся в [`docs/architecture/README.md`](docs/architecture/README.md), [`00-constitution.md`](docs/architecture/00-constitution.md), [`03-cli-and-policy-icd.md`](docs/architecture/03-cli-and-policy-icd.md), [`04-threat-model-and-stpa.md`](docs/architecture/04-threat-model-and-stpa.md) и [`06-multi-agent-plugin-blueprint.md`](docs/architecture/06-multi-agent-plugin-blueprint.md).
+
+---
+
+## 7. Безопасное обновление (Upgrade)
+
+Установщик `scripts/install.ps1` полностью идемпотентен и **никогда не перезаписывает пользовательские данные**:
+- сохранённые учётные данные и сессия (`%LOCALAPPDATA%\tg-agent-cli\secrets\session.dpapi`);
+- локальный кэш состояния и аудита (`state.bolt`, `audit.jsonl`);
+- личные правила общения (`%LOCALAPPDATA%\tg-agent-cli\chat-rules.md`);
+- политику записи (`write-policy.json`).
+
+Чтобы безопасно обновиться до последней версии во всех подключённых агентах (Antigravity, Claude Code, Codex):
+
+```powershell
+git pull --ff-only
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -Target all -EnableHooks
+```
+
+*(Если устанавливали с `-Hardened`, повторите запуск с `-Hardened` в консоли администратора.)*
+
+## Лицензия
+
+MIT

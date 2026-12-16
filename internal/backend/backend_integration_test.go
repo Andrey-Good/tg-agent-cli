@@ -114,13 +114,13 @@ func TestFullWritePipelinePrecedenceResumeDuplicateAndConfirmHuman(t *testing.T)
 
 	// 5. Stage valid UTF-8 draft with BOM + CRLF + Cyrillic + quotes + emoji.
 	draftFile := filepath.Join(t.TempDir(), "draft.txt")
-	rawDraft := append([]byte{0xEF, 0xBB, 0xBF}, []byte("Привет, \"УрФУ\"!\r\nКонспект готов 🚀")...)
+	rawDraft := append([]byte{0xEF, 0xBB, 0xBF}, []byte("Привет, \"Мир\"!\r\nКонспект готов 🚀")...)
 	_ = os.WriteFile(draftFile, rawDraft, 0600)
 	dv, err := lb.DraftCreate(ctx, DraftCreateOptions{Chat: "me", TextFile: draftFile, Reason: "User requested"})
 	if err != nil {
 		t.Fatalf("DraftCreate failed: %v", err)
 	}
-	wantText := "Привет, \"УрФУ\"!\nКонспект готов 🚀"
+	wantText := "Привет, \"Мир\"!\nКонспект готов 🚀"
 	if dv.Text != wantText || !dv.NoWebpage || dv.Status != types.DraftStatusStaged {
 		t.Fatalf("unexpected DraftView: %+v", dv)
 	}

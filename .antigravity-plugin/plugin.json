@@ -8,7 +8,7 @@
   "author": {
     "name": "tg-agent-cli Contributors"
   },
-  "repository": "https://github.com/local/tg-agent-cli",
+  "repository": "https://github.com/Andrey-Good/tg-agent-cli",
   "suggestedPrompts": [
     "Show my Telegram folders and unread channels using tg-cli",
     "Read messages from a channel starting from an exact minute without downloading media",
